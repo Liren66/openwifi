@@ -1,0 +1,108 @@
+name: Build OmniCore SDR OpenWiFi Linux
+
+on:
+  push:
+    branches: ["omnicore-sdr"]
+  workflow_dispatch:
+
+jobs:
+  build-linux:
+    name: Build uImage, DTB, OpenWiFi modules, and sdrctl
+    runs-on: ubuntu-latest
+
+    env:
+      ARCH: arm
+      CROSS_COMPILE: arm-linux-gnueabihf-
+
+    steps:
+      - name: Checkout openwifi
+        uses: actions/checkout@v4
+
+      - name: Install cross-compilation dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            gcc-arm-linux-gnueabihf \
+            flex bison libssl-dev device-tree-compiler \
+            u-boot-tools bc kmod cpio rsync build-essential \
+            pkg-config
+          # Optional: add armhf apt source for cross-compiling sdrctl against libnl-3
+          CODENAME="$(. /etc/os-release && echo "$VERSION_CODENAME")"
+          sudo dpkg --add-architecture armhf
+          echo "deb [arch=armhf] http://ports.ubuntu.com/ubuntu-ports ${CODENAME} main universe" | \
+            sudo tee /etc/apt/sources.list.d/armhf-ports.list
+          echo "deb [arch=armhf] http://ports.ubuntu.com/ubuntu-ports ${CODENAME}-updates main universe" | \
+            sudo tee -a /etc/apt/sources.list.d/armhf-ports.list
+          sudo sed -i 's/^Types: deb$/Types: deb\nArchitectures: amd64/' /etc/apt/sources.list.d/ubuntu.sources 2>/dev/null || true
+          sudo apt-get update
+          sudo apt-get install -y libnl-3-dev:armhf libnl-genl-3-dev:armhf
+
+      - name: Clone ADI Linux kernel (2026_R1)
+        run: |
+          git clone --depth 1 --branch 2026_R1 https://github.com/analogdevicesinc/linux.git adi-linux
+
+      - name: Apply OpenWiFi kernel patches and configure
+        working-directory: adi-linux
+        run: |
+          git apply ../kernel_boot/axi_hdmi_crtc.patch
+          git apply ../kernel_boot/ad9361_v6_12.patch
+          git apply ../kernel_boot/ad9361_private.patch
+          git apply ../kernel_boot/ad9361_conv.patch
+          cp ../kernel_boot/kernel_config .config
+          make olddefconfig
+
+      - name: Build uImage and kernel modules
+        working-directory: adi-linux
+        run: |
+          make -j"$(nproc)" UIMAGE_LOADADDR=0x8000 uImage modules
+          mkdir -p ../out/modules
+          make INSTALL_MOD_PATH=../out/modules modules_install
+
+      - name: Compile OmniCore SDR device tree
+        run: |
+          mkdir -p out
+          cpp -nostdinc -x assembler-with-cpp \
+            -I adi-linux/arch/arm/boot/dts \
+            -I adi-linux/arch/arm/boot/dts/xilinx \
+            -I adi-linux/include \
+            -o out/omnicore_sdr.pp.dts \
+            kernel_boot/boards/omnicore_sdr/devicetree.dts
+          dtc -I dts -O dtb -o out/devicetree.dtb out/omnicore_sdr.pp.dts
+
+      - name: Build OpenWiFi kernel driver modules
+        run: |
+          KDIR="$(pwd)/adi-linux"
+          cd driver
+          echo "#define USE_NEW_RX_INTERRUPT 1" > pre_def.h
+          echo "#define GIT_REV 0x$(git log -1 --pretty=%h)" > git_rev.h
+          for sub in openofdm_tx openofdm_rx tx_intf rx_intf xpu side_ch .; do
+            echo "=== Building driver/$sub ==="
+            make -C "$sub" KDIR="$KDIR" ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE"
+          done
+          mkdir -p ../out/openwifi_ko
+          find . -name '*.ko' -exec cp {} ../out/openwifi_ko/ \;
+
+      - name: Cross-compile sdrctl
+        run: |
+          cd user_space/sdrctl_src
+          make CC=arm-linux-gnueabihf-gcc PKG_CONFIG=pkg-config \
+            PKG_CONFIG_PATH=/usr/lib/arm-linux-gnueabihf/pkgconfig
+          mkdir -p ../../out/user_space
+          cp sdrctl ../../out/user_space/
+          cp ../*.sh ../../out/user_space/ || true
+
+      - name: Collect boot artifacts
+        run: |
+          cp adi-linux/arch/arm/boot/uImage out/uImage
+          ls -lh out/ out/openwifi_ko/ out/user_space/
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: omnicore-sdr-openwifi-linux
+          path: |
+            out/uImage
+            out/devicetree.dtb
+            out/openwifi_ko/
+            out/user_space/
+            out/modules/
