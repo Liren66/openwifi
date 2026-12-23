@@ -8,7 +8,7 @@ on:
 jobs:
   build-linux:
     name: Build uImage, DTB, OpenWiFi modules, and sdrctl
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     env:
       ARCH: arm
@@ -26,16 +26,6 @@ jobs:
             flex bison libssl-dev device-tree-compiler \
             u-boot-tools bc kmod cpio rsync build-essential \
             pkg-config
-          # Optional: add armhf apt source for cross-compiling sdrctl against libnl-3
-          CODENAME="$(. /etc/os-release && echo "$VERSION_CODENAME")"
-          sudo dpkg --add-architecture armhf
-          echo "deb [arch=armhf] http://ports.ubuntu.com/ubuntu-ports ${CODENAME} main universe" | \
-            sudo tee /etc/apt/sources.list.d/armhf-ports.list
-          echo "deb [arch=armhf] http://ports.ubuntu.com/ubuntu-ports ${CODENAME}-updates main universe" | \
-            sudo tee -a /etc/apt/sources.list.d/armhf-ports.list
-          sudo sed -i 's/^Types: deb$/Types: deb\nArchitectures: amd64/' /etc/apt/sources.list.d/ubuntu.sources 2>/dev/null || true
-          sudo apt-get update
-          sudo apt-get install -y libnl-3-dev:armhf libnl-genl-3-dev:armhf
 
       - name: Clone ADI Linux kernel (2026_R1)
         run: |
@@ -84,9 +74,19 @@ jobs:
 
       - name: Cross-compile sdrctl
         run: |
-          cd user_space/sdrctl_src
-          make CC=arm-linux-gnueabihf-gcc PKG_CONFIG=pkg-config \
-            PKG_CONFIG_PATH=/usr/lib/arm-linux-gnueabihf/pkgconfig
+          curl -sSL https://github.com/thom311/libnl/releases/download/libnl3_11_0/libnl-3.11.0.tar.gz \
+            -o /tmp/libnl-3.11.0.tar.gz
+          tar -xzf /tmp/libnl-3.11.0.tar.gz -C /tmp
+          cd /tmp/libnl-3.11.0
+          ./configure --host=arm-linux-gnueabihf --prefix=/tmp/armhf-sysroot \
+            --enable-static --disable-shared --disable-cli
+          make -j"$(nproc)"
+          make install
+          cd "${GITHUB_WORKSPACE}/user_space/sdrctl_src"
+          make CC=arm-linux-gnueabihf-gcc \
+            PKG_CONFIG="pkg-config --static" \
+            PKG_CONFIG_PATH=/tmp/armhf-sysroot/lib/pkgconfig \
+            LDFLAGS="-L/tmp/armhf-sysroot/lib"
           mkdir -p ../../out/user_space
           cp sdrctl ../../out/user_space/
           cp ../*.sh ../../out/user_space/ || true
