@@ -37,6 +37,12 @@ BOARDS = {
         "console": "ttyPS0",
         "label": "Pluto R2 Sky (XC7Z020/AD9361)",
     },
+    "omnicore_sdr": {
+        "bus": "axi",
+        "uart": "e0000000",
+        "console": "ttyPS0",
+        "label": "OmniCore SDR",
+    },
 }
 
 

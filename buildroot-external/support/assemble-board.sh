@@ -24,6 +24,7 @@ case "${BOARD}" in
 	antsdr) bus=amba; uart=e0001000 ;;
 	e310v2) bus=axi; uart=e0001000 ;;
 	plutosky_r2) bus=amba; uart=e0001000 ;;
+	omnicore_sdr) bus=axi; uart=e0000000 ;;
 	*) echo "Unsupported board: ${BOARD}" >&2; exit 1 ;;
 esac
 

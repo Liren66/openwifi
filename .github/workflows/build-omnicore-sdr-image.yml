@@ -1,0 +1,77 @@
+name: Build OmniCore SDR OpenWiFi SD Image (.img.xz)
+
+on:
+  push:
+    branches: ["omnicore-sdr"]
+  workflow_dispatch:
+
+jobs:
+  build-image:
+    name: Build openwifi-omnicore_sdr-sdcard.img.xz (Buildroot)
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Free runner disk space
+        run: |
+          df -h
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android || true
+          df -h
+
+      - name: Checkout openwifi
+        uses: actions/checkout@v4
+
+      - name: Install Buildroot host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential bc bison flex cpio unzip rsync file git curl wget \
+            python3 device-tree-compiler u-boot-tools \
+            libssl-dev libgnutls28-dev libncurses-dev xz-utils
+
+      - name: Initialize Buildroot submodule
+        run: |
+          git submodule update --init buildroot
+
+      - name: Flatten omnicore_sdr device tree for Buildroot and U-Boot SPL
+        run: |
+          mkdir -p /tmp/dts-inc/dt-bindings/interrupt-controller
+          ADI_REF="40201abd70d8f7848547a09fc7e366fba064483c"
+          curl -sSL "https://raw.githubusercontent.com/analogdevicesinc/linux/${ADI_REF}/arch/arm/boot/dts/xilinx/zynq-7000.dtsi" \
+            -o /tmp/dts-inc/zynq-7000.dtsi
+          curl -sSL "https://raw.githubusercontent.com/analogdevicesinc/linux/${ADI_REF}/include/dt-bindings/interrupt-controller/irq.h" \
+            -o /tmp/dts-inc/dt-bindings/interrupt-controller/irq.h
+          cpp -nostdinc -x assembler-with-cpp -I /tmp/dts-inc \
+            -o /tmp/omnicore_sdr.pp.dts \
+            kernel_boot/boards/omnicore_sdr/devicetree.dts
+          dtc -I dts -O dtb -o /tmp/omnicore_sdr.dtb /tmp/omnicore_sdr.pp.dts
+          dtc -I dtb -O dts -o kernel_boot/boards/omnicore_sdr/devicetree.dts /tmp/omnicore_sdr.dtb
+          for node in 'axi {' 'serial@e0000000 {' 'mmc@e0100000 {' 'timer@f8f00600 {' 'clkc@100 {' 'slcr@f8000000 {'; do
+            grep -q "$node" kernel_boot/boards/omnicore_sdr/devicetree.dts || {
+              echo "ERROR: flattened DTS missing expected node: $node" >&2
+              exit 1
+            }
+          done
+          echo "Flattened DTS verified OK"
+
+      - name: Build OmniCore SDR OpenWiFi SD image via Buildroot
+        run: |
+          OPENWIFI_XSA="$(pwd)/kernel_boot/boards/omnicore_sdr/system_top.xsa" \
+            ./buildroot-build.sh omnicore_sdr
+
+      - name: Compress SD card image to .img.xz
+        run: |
+          mkdir -p out
+          xz -T0 -9 -c output/omnicore_sdr/images/sdcard.img > out/openwifi-omnicore_sdr-sdcard.img.xz
+          cp output/omnicore_sdr/images/openwifi-omnicore_sdr-system.frm out/
+          (cd out && sha256sum openwifi-omnicore_sdr-sdcard.img.xz openwifi-omnicore_sdr-system.frm > SHA256SUMS.txt)
+          ls -lh out/
+          cat out/SHA256SUMS.txt
+
+      - name: Upload SD image artifact (.img.xz)
+        uses: actions/upload-artifact@v4
+        with:
+          name: openwifi-omnicore_sdr-sdcard-img-xz
+          path: |
+            out/openwifi-omnicore_sdr-sdcard.img.xz
+            out/openwifi-omnicore_sdr-system.frm
+            out/SHA256SUMS.txt

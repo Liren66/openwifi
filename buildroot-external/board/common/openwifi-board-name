@@ -6,5 +6,6 @@ case "$model" in
 	ANTSDR-E200) echo antsdr_e200 ;;
 	ANTSDR-E310V2) echo e310v2 ;;
 	*ANTSDR-E310*) echo antsdr ;;
+	'OmniCore SDR OpenWiFi (Zynq-7020 + AD9361)'|*OmniCore*) echo omnicore_sdr ;;
 	*) echo unknown ;;
 esac

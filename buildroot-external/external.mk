@@ -30,6 +30,11 @@ define OPENWIFI_LINUX_INSTALL_DTS
 	$(BR2_EXTERNAL_OPENWIFI_PATH)/support/fix-linux-dts-console.py \
 		$(@D)/arch/arm/boot/dts/xilinx/e310v2.dts \
 		/axi/serial@e0001000
+	cp -f $(BR2_EXTERNAL_OPENWIFI_PATH)/../kernel_boot/boards/omnicore_sdr/devicetree.dts \
+		$(@D)/arch/arm/boot/dts/xilinx/omnicore_sdr.dts
+	$(BR2_EXTERNAL_OPENWIFI_PATH)/support/fix-linux-dts-console.py \
+		$(@D)/arch/arm/boot/dts/xilinx/omnicore_sdr.dts \
+		/axi/serial@e0000000
 	$(OPENWIFI_LINUX_INSTALL_PLUTOSKY_DTS)
 endef
 
