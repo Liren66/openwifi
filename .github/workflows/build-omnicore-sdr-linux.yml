@@ -83,10 +83,13 @@ jobs:
           make -j"$(nproc)"
           make install
           cd "${GITHUB_WORKSPACE}/user_space/sdrctl_src"
+          chmod +x version.sh
+          export PKG_CONFIG_PATH=/tmp/armhf-sysroot/lib/pkgconfig
+          export PKG_CONFIG_LIBDIR=/tmp/armhf-sysroot/lib/pkgconfig
           make CC=arm-linux-gnueabihf-gcc \
             PKG_CONFIG="pkg-config --static" \
-            PKG_CONFIG_PATH=/tmp/armhf-sysroot/lib/pkgconfig \
             LDFLAGS="-L/tmp/armhf-sysroot/lib"
+          file sdrctl
           mkdir -p ../../out/user_space
           cp sdrctl ../../out/user_space/
           cp ../*.sh ../../out/user_space/ || true
