@@ -77,7 +77,7 @@ jobs:
           echo "#define GIT_REV 0x$(git log -1 --pretty=%h)" > git_rev.h
           for sub in openofdm_tx openofdm_rx tx_intf rx_intf xpu side_ch .; do
             echo "=== Building driver/$sub ==="
-            make -C "$sub" KDIR="$KDIR" ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE"
+            (cd "$sub" && make KDIR="$KDIR" ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE")
           done
           mkdir -p ../out/openwifi_ko
           find . -name '*.ko' -exec cp {} ../out/openwifi_ko/ \;
